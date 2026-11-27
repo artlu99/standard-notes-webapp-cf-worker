@@ -1,0 +1,27 @@
+/**
+ * Test-only wrangler config. Identical to wrangler.jsonc minus the Containers
+ * block: the @cloudflare/vitest-plugin prepares containers with a local
+ * Docker daemon, which isn't available in every test environment, and these
+ * tests only exercise the Worker module surface. Point vitest.config.mts at
+ * this file; keep all real configuration in wrangler.jsonc.
+ */
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "standard-notes-webapp-docker",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-23",
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "STANDARD_NOTES_WEB",
+				"class_name": "StandardNotesWebContainer"
+			}
+		]
+	},
+	"exports": {
+		"StandardNotesWebContainer": {
+			"type": "durable-object",
+			"storage": "sqlite"
+		}
+	}
+}

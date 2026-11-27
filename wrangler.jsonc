@@ -10,23 +10,23 @@
 	"routes": [
 		{
 			"pattern": "sn.artlu.xyz",
-			"custom_domain": true
+			"custom_domain": true,
 		},
 		{
 			"pattern": "api.sn.artlu.xyz",
-			"custom_domain": true
+			"custom_domain": true,
 		},
 		{
 			"pattern": "files.sn.artlu.xyz",
-			"custom_domain": true
+			"custom_domain": true,
 		},
 		{
 			"pattern": "sockets.sn.artlu.xyz",
-			"custom_domain": true
-		}
+			"custom_domain": true,
+		},
 	],
 	"observability": {
-		"enabled": true
+		"enabled": true,
 	},
 	"upload_source_maps": true,
 	// Run the official Standard Notes web app image (nginx serving the SPA on port 80):
@@ -39,22 +39,22 @@
 		{
 			"class_name": "StandardNotesWebContainer",
 			"image": "docker.io/standardnotes/web@sha256:0244ed498d082d5a2ee08cfc746fe7f4c03ef641b13b55ca215e50bef56779f1",
-			"max_instances": 2
-		}
+			"max_instances": 2,
+		},
 	],
 	"durable_objects": {
 		"bindings": [
 			{
 				"name": "STANDARD_NOTES_WEB",
-				"class_name": "StandardNotesWebContainer"
-			}
-		]
+				"class_name": "StandardNotesWebContainer",
+			},
+		],
 	},
 	"exports": {
 		"StandardNotesWebContainer": {
 			"type": "durable-object",
-			"storage": "sqlite"
-		}
+			"storage": "sqlite",
+		},
 	},
 	// Anti-abuse for the public API proxy hosts (see src/hosts.ts), keyed per
 	// client IP in src/index.ts.
@@ -64,9 +64,9 @@
 			"namespace_id": "1001",
 			"simple": {
 				"limit": 150,
-				"period": 60
-			}
-		}
+				"period": 60,
+			},
+		},
 	],
 	// Bundle integrity: the Worker verifies every served .js/.html document
 	// against SHA-256 hashes pinned in this namespace (key "bundle-manifest").
@@ -75,9 +75,9 @@
 	"kv_namespaces": [
 		{
 			"binding": "BUNDLE_HASHES",
-			"id": "9add77443e6e44edb6fb75bf5d1a5106"
-		}
-	]
+			"id": "9add77443e6e44edb6fb75bf5d1a5106",
+		},
+	],
 	/**
 	 * Smart Placement
 	 * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement

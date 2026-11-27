@@ -5,15 +5,15 @@
  * browser will execute — i.e. post-rewrite — so both sides import these
  * constants from here. No "cloudflare:" imports allowed in this module.
  */
-export const APP_ORIGIN = "https://sn.artlu.xyz";
+export const APP_ORIGIN = 'https://sn.artlu.xyz';
 
-export const API_PROXY_HOST = "api.sn.artlu.xyz";
-export const FILES_PROXY_HOST = "files.sn.artlu.xyz";
-export const SOCKETS_PROXY_HOST = "sockets.sn.artlu.xyz";
+export const API_PROXY_HOST = 'api.sn.artlu.xyz';
+export const FILES_PROXY_HOST = 'files.sn.artlu.xyz';
+export const SOCKETS_PROXY_HOST = 'sockets.sn.artlu.xyz';
 
-export const UPSTREAM_API_ORIGIN = "https://api.standardnotes.com";
-export const UPSTREAM_FILES_ORIGIN = "https://files.standardnotes.com";
-export const UPSTREAM_SOCKETS_URL = "wss://sockets.standardnotes.com";
+export const UPSTREAM_API_ORIGIN = 'https://api.standardnotes.com';
+export const UPSTREAM_FILES_ORIGIN = 'https://files.standardnotes.com';
+export const UPSTREAM_SOCKETS_URL = 'wss://sockets.standardnotes.com';
 
 export const FILES_PROXY_ORIGIN = `https://${FILES_PROXY_HOST}`;
 export const API_PROXY_ORIGIN = `https://${API_PROXY_HOST}`;

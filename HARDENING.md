@@ -47,15 +47,35 @@ When Standard Notes publishes a new image digest:
    ```
 
    This writes [bundle-manifest.json](bundle-manifest.json) (committed, as an
-   audit trail) and puts it in KV as key `bundle-manifest`.
+   audit trail) and puts it in KV as key `bundle-manifest`. Keep the committed
+   file byte-identical to the KV value — it is the record of exactly what the
+   Worker serves.
 
-3. **Deploy.** Point `wrangler.jsonc` at the new digest and run
+3. **Verify.** Type-check, format, and test before deploying:
+
+   ```shell
+   bun check
+   bun fmt
+   bunx vitest run
+   ```
+
+4. **Deploy.** Point `wrangler.jsonc` at the new digest and run
    `bunx wrangler deploy`. The first request after the rollout may briefly
    serve from a stale isolate; if a legitimate bundle is rejected with 503,
    wait for instance eviction or redeploy.
 
 Rollback = redeploy the previous digest; its manifest can be restored from
 git history (`bundle-manifest.json`).
+
+## Development checks
+
+Run before deploying (step 3 of the ritual includes these):
+
+- `bun check` — type-checks the Worker project (bun's typechecker).
+- `bun fmt` — formats the repo (`bun fmt --check` to verify without writing).
+- `bunx vitest run` — unit tests via the wrangler-aligned vitest workers pool
+  (integrity logic in [test/bundle-integrity.spec.ts](test/bundle-integrity.spec.ts),
+  module surface in `test/index.spec.ts`).
 
 ## What is not enforced
 

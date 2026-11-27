@@ -14,14 +14,22 @@
 		"bindings": [
 			{
 				"name": "STANDARD_NOTES_WEB",
-				"class_name": "StandardNotesWebContainer"
-			}
-		]
+				"class_name": "StandardNotesWebContainer",
+			},
+		],
 	},
 	"exports": {
 		"StandardNotesWebContainer": {
 			"type": "durable-object",
-			"storage": "sqlite"
-		}
-	}
+			"storage": "sqlite",
+		},
+	},
+	// Mirror of the production binding in wrangler.jsonc; the vitest workers
+	// pool provisions it as a local (miniflare) KV namespace for tests.
+	"kv_namespaces": [
+		{
+			"binding": "BUNDLE_HASHES",
+			"id": "9add77443e6e44edb6fb75bf5d1a5106",
+		},
+	],
 }

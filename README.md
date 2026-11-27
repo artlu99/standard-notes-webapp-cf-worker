@@ -24,6 +24,7 @@ Serves the app at a custom domain (see `src/hosts.ts`; kept out of prose intenti
   - `sockets.<app>` → `sockets.standardnotes.com` (websocket passthrough)
 
   Notes are end-to-end encrypted client-side; the proxies only see metadata.
+
 - **Hardening** — pinned-bundle integrity verification (fail closed), public
   proxy rate limiting, source-map blocking. See [HARDENING.md](HARDENING.md).
 
@@ -47,11 +48,11 @@ closed while the manifest is missing.
 
 ## Repository layout
 
-| Path | Purpose |
-|------|---------|
-| `src/index.ts` | Worker + container Durable Object |
-| `src/hosts.ts` | Upstream/proxy host constants, shared rewrite function |
-| `scripts/fetch-image.ts` | Daemonless Docker Hub image extractor (for audits) |
-| `scripts/compute-bundle-hashes.ts` | Bundle hash manifest generator |
-| `bundle-manifest.json` | Pinned hashes of the currently audited image |
-| `wrangler.test.jsonc` | Test config (no Containers — vitest needs no Docker) |
+| Path                               | Purpose                                                |
+| ---------------------------------- | ------------------------------------------------------ |
+| `src/index.ts`                     | Worker + container Durable Object                      |
+| `src/hosts.ts`                     | Upstream/proxy host constants, shared rewrite function |
+| `scripts/fetch-image.ts`           | Daemonless Docker Hub image extractor (for audits)     |
+| `scripts/compute-bundle-hashes.ts` | Bundle hash manifest generator                         |
+| `bundle-manifest.json`             | Pinned hashes of the currently audited image           |
+| `wrangler.test.jsonc`              | Test config (no Containers — vitest needs no Docker)   |

@@ -1,35 +1,13 @@
 /**
- * Test-only wrangler config. Identical to wrangler.jsonc minus the Containers
- * block: the @cloudflare/vitest-plugin prepares containers with a local
- * Docker daemon, which isn't available in every test environment, and these
- * tests only exercise the Worker module surface. Point vitest.config.mts at
- * this file; keep all real configuration in wrangler.jsonc.
+ * Test-only wrangler config: a minimal mirror of wrangler.jsonc. The tests
+ * exercise routing decisions and pure modules that need no bindings; the
+ * assets directory and rate limiter binding are not provisioned here. Point
+ * vitest.config.mts at this file; keep all real configuration in
+ * wrangler.jsonc.
  */
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "standard-notes-webapp-docker",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-11-23",
-	"durable_objects": {
-		"bindings": [
-			{
-				"name": "STANDARD_NOTES_WEB",
-				"class_name": "StandardNotesWebContainer",
-			},
-		],
-	},
-	"exports": {
-		"StandardNotesWebContainer": {
-			"type": "durable-object",
-			"storage": "sqlite",
-		},
-	},
-	// Mirror of the production binding in wrangler.jsonc; the vitest workers
-	// pool provisions it as a local (miniflare) KV namespace for tests.
-	"kv_namespaces": [
-		{
-			"binding": "BUNDLE_HASHES",
-			"id": "9add77443e6e44edb6fb75bf5d1a5106",
-		},
-	],
 }

@@ -58,6 +58,9 @@ const config = JSON.parse(Buffer.from(await getBlob(manifest.config!.digest)).to
 };
 console.log('image config:', JSON.stringify(config.config, null, 2));
 await Bun.write(`${outDir}/image-config.json`, JSON.stringify(config, null, 2));
+// The resolved digest, for --digest in scripts/emit-assets.ts (provenance
+// recorded in bundle-manifest.json).
+await Bun.write(`${outDir}/image-digest.txt`, `${imageDigest}\n`);
 
 const fs = await import('node:fs');
 fs.mkdirSync(`${outDir}/layers`, { recursive: true });

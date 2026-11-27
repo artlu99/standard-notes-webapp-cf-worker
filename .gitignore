@@ -7,8 +7,9 @@ report.*.json
 pids
 *.pid
 
-# Build artifacts & caches
-dist
+# Build artifacts & caches (root-anchored: public/ must never be excluded —
+# it is committed, audited deployment content)
+/dist
 coverage
 .nyc_output
 *.tsbuildinfo

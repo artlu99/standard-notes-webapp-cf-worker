@@ -1,1 +1,4 @@
-worker-configuration.d.ts
+# The emitted third-party bundle must never be reformatted: its bytes are
+# pinned in bundle-manifest.json (checked by scripts/verify-emission.ts and
+# on every deploy via the predeploy hook).
+public

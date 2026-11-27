@@ -3,9 +3,11 @@
 	"version": "0.0.0",
 	"private": true,
 	"scripts": {
+		"predeploy": "bun scripts/verify-emission.ts",
 		"deploy": "wrangler deploy",
-		"dev": "wrangler dev",
-		"start": "wrangler dev",
+		"verify-assets": "bun scripts/verify-emission.ts",
+		"dev": "wrangler dev --config wrangler.dev.jsonc",
+		"start": "wrangler dev --config wrangler.dev.jsonc",
 		"test": "vitest",
 		"cf-typegen": "wrangler types"
 	},

@@ -1,24 +1,23 @@
-import { DurableObject } from 'cloudflare:workers';
 import {
 	API_PROXY_HOST,
-	API_PROXY_ORIGIN,
 	APP_ORIGIN,
 	FILES_PROXY_HOST,
-	FILES_PROXY_ORIGIN,
 	PROXY_ROUTES,
 	SOCKETS_PROXY_HOST,
 	SOCKETS_PROXY_URL,
 	applyHostRewrites,
 } from './hosts';
 
+/** The app origin's hostname — the only host that serves static assets. */
+const APP_HOSTNAME = new URL(APP_ORIGIN).hostname;
+
 /**
- * The Standard Notes web app image runs nginx serving the SPA on port 80:
- * https://standardnotes.com/help/self-hosting/web-app
+ * The Standard Notes web app is served as immutable static assets (emitted
+ * from the audited image by scripts/emit-assets.ts — see HARDENING.md); this
+ * Worker only routes: proxy hosts to the upstream proxies, the app origin to
+ * the assets binding. The SPA's runtime hosts are rewritten into the emitted
+ * bundle at build time, not per request.
  */
-const CONTAINER_PORT = 80;
-const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
-const READINESS_ATTEMPTS = 100;
-const READINESS_DELAY_MS = 300;
 
 /**
  * The upstream SPA bundle and its runtime config are baked against Standard
@@ -28,65 +27,20 @@ const READINESS_DELAY_MS = 300;
  * the baked hosts (bundle, index.html config, and API-returned
  * filesServerUrl) to point at the proxies. Notes stay end-to-end encrypted;
  * the proxies only ever see metadata. The mapping itself lives in
- * src/hosts.ts (single source of truth, shared with the manifest generator).
+ * src/hosts.ts (single source of truth, shared with the asset emission
+ * script).
  */
 
 /**
- * Bundle integrity: every served .js/.html document is verified against
- * SHA-256 hashes pinned in the BUNDLE_HASHES KV namespace (key
- * "bundle-manifest", populated by scripts/compute-bundle-hashes.ts after
- * auditing a new image — see HARDENING.md). Missing or mismatched entries
- * fail closed (503).
+ * Upstream origin for a proxy hostname, or undefined if the hostname is not
+ * a proxy host. Object.hasOwn, not `in`/brackets: prototype-chain names like
+ * 'constructor' are valid URL hostnames and must not resolve to anything.
+ * The trailing dot of an explicit FQDN ("sn.artlu.xyz.") is stripped — the
+ * WHATWG URL parser preserves it and it must compare equal to the bare form.
  */
-const BUNDLE_MANIFEST_KEY = 'bundle-manifest';
-
-// Cached per isolate; refreshes when the DO is evicted (inactivity timeout).
-let bundleManifest: Record<string, string> | null | undefined;
-
-async function sha256Hex(text: string): Promise<string> {
-	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-/**
- * Pure verification logic, exported for tests: `pathname` (or the index.html
- * next to it, for directory URLs) must be present in the manifest and the
- * post-rewrite `content` must hash to the pinned value. Fails closed on a
- * missing manifest or unpinned paths.
- */
-export async function verifyAgainstManifest(pathname: string, content: string, manifest: Record<string, string> | null): Promise<boolean> {
-	if (!manifest) {
-		return false;
-	}
-	// Directory URLs resolve to the index.html next to them in the image.
-	const candidates = [pathname, pathname.replace(/\/?$/, '/') + 'index.html'];
-	const expected = candidates.map((p) => manifest[p]).find(Boolean);
-	if (!expected) {
-		return false;
-	}
-	return expected === (await sha256Hex(content));
-}
-
-export async function verifyBundle(env: Env, pathname: string, content: string): Promise<boolean> {
-	if (bundleManifest === undefined) {
-		const raw = await env.BUNDLE_HASHES.get(BUNDLE_MANIFEST_KEY);
-		bundleManifest = raw ? (JSON.parse(raw) as Record<string, string>) : null;
-	}
-	return verifyAgainstManifest(pathname, content, bundleManifest);
-}
-
-/**
- * Rewrites a request so it is addressed to the container's TCP port, per the
- * documented pattern (https://developers.cloudflare.com/containers/).
- */
-function rewriteRequestForContainer(request: Request): Request {
-	const url = new URL(request.url);
-	url.protocol = 'http:';
-	url.host = 'container';
-	url.port = '';
-	const forwarded = new Request(url, request);
-	forwarded.headers.delete('host');
-	return forwarded;
+function proxyUpstreamFor(hostname: string): string | undefined {
+	const bare = hostname.replace(/\.+$/, '');
+	return Object.hasOwn(PROXY_ROUTES, bare) ? PROXY_ROUTES[bare] : undefined;
 }
 
 function corsHeaders(request: Request): Record<string, string> {
@@ -206,8 +160,8 @@ async function handleProxyRequest(request: Request, env: Env): Promise<Response>
 		return limited;
 	}
 
-	const host = new URL(request.url).hostname;
-	const upstream = PROXY_ROUTES[host];
+	const host = new URL(request.url).hostname.replace(/\.+$/, '');
+	const upstream = proxyUpstreamFor(host);
 	if (!upstream) {
 		return new Response('Unknown proxy host', { status: 500 });
 	}
@@ -220,90 +174,34 @@ async function handleProxyRequest(request: Request, env: Env): Promise<Response>
 		request,
 		upstream,
 		// The API tells the app where the files server lives; redirect that to
-		// our proxy as well. Same rewrite set the manifest hashes.
+		// our proxy as well. Same rewrite set the emitted bundle was hashed
+		// with.
 		host === API_PROXY_HOST ? applyHostRewrites : undefined,
 	);
 }
 
-export class StandardNotesWebContainer extends DurableObject<Env> {
-	async fetch(request: Request): Promise<Response> {
-		// Never serve source maps: they are publicly downloadable app source and
-		// are not needed at runtime. Handled before any container start so map
-		// requests cannot even wake the container.
-		if (new URL(request.url).pathname.endsWith('.map')) {
-			return new Response('Not Found', { status: 404 });
-		}
-
-		const container = this.ctx.container;
-		if (!container) {
-			return new Response('Container binding is not configured', { status: 500 });
-		}
-
-		if (!container.running) {
-			container.start();
-		}
-		await container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS);
-
-		// start() returns before the container accepts traffic, so poll until
-		// nginx answers on port 80 before forwarding the request.
-		const port = container.getTcpPort(CONTAINER_PORT);
-		let ready = false;
-		for (let attempt = 0; attempt < READINESS_ATTEMPTS; attempt++) {
-			try {
-				const health = await port.fetch('http://container/');
-				if (health.ok) {
-					ready = true;
-					break;
-				}
-			} catch {
-				// Retry until the readiness attempts are exhausted.
-			}
-			await scheduler.wait(READINESS_DELAY_MS);
-		}
-		if (!ready) {
-			return new Response('Standard Notes web app container failed to start', {
-				status: 503,
-				headers: { 'content-type': 'text/plain' },
-			});
-		}
-
-		const response = await port.fetch(rewriteRequestForContainer(request));
-
-		// Verify against the pinned hash manifest, then rewrite the baked-in
-		// upstream hosts in the SPA to our proxies.
-		const url = new URL(request.url);
-		const isScript = url.pathname.endsWith('.js');
-		const isDocument = url.pathname === '/' || url.pathname.endsWith('.html');
-		if (response.ok && (isScript || isDocument)) {
-			const text = await response.text();
-			// Hash and verify the post-rewrite bytes — exactly what the browser
-			// will execute (see src/hosts.ts and HARDENING.md).
-			const rewritten = applyHostRewrites(text);
-			const verified = await verifyBundle(this.env, url.pathname, rewritten);
-			if (!verified) {
-				return new Response('Served content does not match the audited bundle', {
-					status: 503,
-					headers: { 'content-type': 'text/plain' },
-				});
-			}
-			const headers = new Headers(response.headers);
-			headers.delete('content-length');
-			headers.delete('content-encoding');
-			return new Response(rewritten, { status: response.status, headers });
-		}
-		return response;
-	}
-}
-
 export default {
-	async fetch(request, env, ctx): Promise<Response> {
-		if (new URL(request.url).hostname in PROXY_ROUTES) {
+	async fetch(request, env): Promise<Response> {
+		const url = new URL(request.url);
+		// Strip the trailing dot of explicit FQDNs; see proxyUpstreamFor.
+		const hostname = url.hostname.replace(/\.+$/, '');
+
+		if (proxyUpstreamFor(hostname)) {
 			return handleProxyRequest(request, env);
 		}
 
-		// A single shared instance serves the stateless SPA; scale via
-		// `max_instances` in wrangler.jsonc if needed.
-		const id = env.STANDARD_NOTES_WEB.idFromName('webapp');
-		return env.STANDARD_NOTES_WEB.get(id).fetch(request);
+		// Fail closed: only the app origin serves assets.
+		if (hostname !== APP_HOSTNAME) {
+			return new Response('Not Found', { status: 404 });
+		}
+
+		// Never serve source maps: they are publicly downloadable app source
+		// and are not needed at runtime (emit-assets.ts also omits them from
+		// the assets, so this can only ever 404).
+		if (url.pathname.endsWith('.map')) {
+			return new Response('Not Found', { status: 404 });
+		}
+
+		return env.ASSETS.fetch(request);
 	},
 } satisfies ExportedHandler<Env>;

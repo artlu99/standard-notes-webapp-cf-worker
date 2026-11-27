@@ -5,11 +5,9 @@ import {
 	APP_ORIGIN,
 	FILES_PROXY_HOST,
 	FILES_PROXY_ORIGIN,
+	PROXY_ROUTES,
 	SOCKETS_PROXY_HOST,
 	SOCKETS_PROXY_URL,
-	UPSTREAM_API_ORIGIN,
-	UPSTREAM_FILES_ORIGIN,
-	UPSTREAM_SOCKETS_URL,
 	applyHostRewrites,
 } from './hosts';
 
@@ -25,18 +23,13 @@ const READINESS_DELAY_MS = 300;
 /**
  * The upstream SPA bundle and its runtime config are baked against Standard
  * Notes' hosted infrastructure, whose hosts CORS-allowlist only their own web
- * origins — so the browser cannot call them from the app origin. We
- * therefore proxy the three runtime hosts (api, files, websockets) under it
- * (hosts in src/hosts.ts) and rewrite the baked hosts (bundle, index.html
- * config, and API-returned filesServerUrl) to point at the proxies. Notes stay end-to-end encrypted;
- * the proxies only ever see metadata.
+ * origins — so the browser cannot call them from the app origin. We therefore
+ * proxy the three runtime hosts (api, files, websockets) under it and rewrite
+ * the baked hosts (bundle, index.html config, and API-returned
+ * filesServerUrl) to point at the proxies. Notes stay end-to-end encrypted;
+ * the proxies only ever see metadata. The mapping itself lives in
+ * src/hosts.ts (single source of truth, shared with the manifest generator).
  */
-const PROXY_ROUTES: Record<string, string> = {
-	[API_PROXY_HOST]: 'https://api.standardnotes.com',
-	[FILES_PROXY_HOST]: 'https://files.standardnotes.com',
-	// Upstream target for websocket handshakes; used as an http(s) URL in fetch.
-	[SOCKETS_PROXY_HOST]: 'https://sockets.standardnotes.com',
-};
 
 /**
  * Bundle integrity: every served .js/.html document is verified against

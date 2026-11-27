@@ -20,6 +20,19 @@ export const API_PROXY_ORIGIN = `https://${API_PROXY_HOST}`;
 export const SOCKETS_PROXY_URL = `wss://${SOCKETS_PROXY_HOST}`;
 
 /**
+ * Proxy host -> upstream origin, one route per proxied host (consumed by
+ * src/index.ts). Websocket handshakes are opened with fetch, which takes an
+ * http(s) URL even though the proxied scheme is wss — hence the https form of
+ * the sockets upstream derived from UPSTREAM_SOCKETS_URL. Notes stay
+ * end-to-end encrypted; the proxies only ever see metadata.
+ */
+export const PROXY_ROUTES: Record<string, string> = {
+	[API_PROXY_HOST]: UPSTREAM_API_ORIGIN,
+	[FILES_PROXY_HOST]: UPSTREAM_FILES_ORIGIN,
+	[SOCKETS_PROXY_HOST]: UPSTREAM_SOCKETS_URL.replace('wss://', 'https://'),
+};
+
+/**
  * Rewrites the baked-in upstream Standard Notes hosts to their proxies. The
  * order and exact set of replacements must stay in sync with the manifest
  * generation script (which hashes the rewritten output).

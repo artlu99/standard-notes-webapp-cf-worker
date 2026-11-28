@@ -259,7 +259,10 @@ describe('standard-notes-webapp-docker', () => {
 	it('relays websocket opens, messages, and closes', async () => {
 		const upstream = new WebSocketPair();
 		upstream[1].accept(); // plays the upstream sync server
-		vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 101, webSocket: upstream[0] })));
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(null, { status: 101, webSocket: upstream[0] })),
+		);
 		const request = new Request(`https://${SOCKETS_PROXY_HOST}/`, { headers: { upgrade: 'websocket' } });
 		const res = await route(request, env);
 		expect(res.status).toBe(101);

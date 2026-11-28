@@ -1,0 +1,12 @@
+# Formatter: replaces .prettierrc / .prettierignore / .editorconfig.
+# `bun check` type-checks via tsconfig.json (no bunfig needed).
+[fmt]
+printWidth = 140
+singleQuote = true
+semi = true
+useTabs = true
+endOfLine = "lf"
+# The emitted third-party bundle must never be reformatted: its bytes are
+# pinned in bundle-manifest.json (checked by scripts/verify-emission.ts and
+# on every deploy via the predeploy hook).
+ignorePatterns = ["public/"]

@@ -1,9 +1,9 @@
 /**
  * Upstream Standard Notes hosts and the proxied hosts they are rewritten to.
  * Shared between the Worker (runtime rewrites of the served SPA) and
- * scripts/compute-bundle-hashes.ts, which must hash exactly the bytes the
- * browser will execute — i.e. post-rewrite — so both sides import these
- * constants from here. No "cloudflare:" imports allowed in this module.
+ * scripts/emit-assets.ts, which must hash exactly the bytes the browser will
+ * execute — i.e. post-rewrite — so both sides import these constants from
+ * here. No "cloudflare:" imports allowed in this module.
  */
 export const APP_ORIGIN = 'https://sn.artlu.xyz';
 

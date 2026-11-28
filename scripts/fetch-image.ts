@@ -9,6 +9,8 @@
  *
  * The extracted rootfs is untrusted data; never execute anything from it.
  */
+export {}; // mark as a module so top-level await type-checks
+
 const ref = process.argv[2];
 const outDir = process.argv[3];
 if (!ref?.includes('@sha256:') || !outDir) {

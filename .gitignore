@@ -13,17 +13,13 @@ pids
 coverage
 .nyc_output
 *.tsbuildinfo
-.eslintcache
-.stylelintcache
 
 # Wrangler / Cloudflare local state
 .wrangler/
 .dev.vars*
-!.dev.vars.example
 
 # Environment (never commit secrets)
 .env*
-!.env.example
 
 # Editor
 .vscode/

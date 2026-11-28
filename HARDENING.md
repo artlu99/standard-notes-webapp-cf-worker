@@ -96,9 +96,11 @@ Rollback = revert the last emission commit (`public/` + `bundle-manifest.json`
 
 ## Development checks
 
-Run before deploying (step 4 of the ritual includes these):
+Run before deploying (step 4 of the ritual includes these). CI
+([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the same four
+gates on every push/PR to `main`.
 
-- `bun check` — type-checks the Worker project (bun's typechecker).
+- `bun check` — type-checks `src/` and `scripts/` (bun's typechecker).
 - `bun fmt` — formats the repo (`bun fmt --check` to verify without writing).
 - `bunx vitest run` — unit tests via the wrangler-aligned vitest workers pool
   (host mapping in [test/hosts.spec.ts](test/hosts.spec.ts), emission rules in

@@ -38,7 +38,9 @@ a new image update, regenerate them per [HARDENING.md](HARDENING.md).
 ```shell
 bun install
 bun run dev            # local dev via wrangler.dev.jsonc (no routes — see that file)
-bun run cf-typegen     # regenerate worker-configuration.d.ts after config edits
+bunx wrangler types    # regenerate worker-configuration.d.ts after binding edits
+bun check              # type-check (bun's typechecker; reads tsconfig.json)
+bun fmt                # format (config in bunfig.toml; CI runs `bun fmt --check`)
 bunx vitest run        # tests (not `bun test`, which would run files from public/)
 bun run deploy         # verifies the emission first (predeploy hook), then deploys
 ```

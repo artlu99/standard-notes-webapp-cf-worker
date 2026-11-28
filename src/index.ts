@@ -72,6 +72,14 @@ async function checkRateLimit(request: Request, env: Env): Promise<Response | nu
 	});
 }
 
+/**
+ * User-Agent on upstream fetches. A browser User-Agent on this server-side
+ * call is bot-challenged by the upstream edge (the Worker cannot solve that
+ * challenge, so sign-in never completes). Omitting the header is challenged
+ * too. The app identifies itself with X-Application-Version and X-SNJS-Version.
+ */
+const UPSTREAM_USER_AGENT = 'standardnotes-web-proxy';
+
 function proxiedHeaders(request: Request): Headers {
 	const headers = new Headers(request.headers);
 	// Headers that would reveal (or constrain) the proxying to the upstream.
@@ -79,6 +87,13 @@ function proxiedHeaders(request: Request): Headers {
 	headers.delete('referer');
 	headers.delete('host');
 	headers.delete('cookie');
+	// Browser identity headers. sec-websocket-* must survive for upgrades.
+	for (const name of [...headers.keys()]) {
+		if (name === 'user-agent' || name.startsWith('sec-ch-') || name.startsWith('sec-fetch-')) {
+			headers.delete(name);
+		}
+	}
+	headers.set('user-agent', UPSTREAM_USER_AGENT);
 	return headers;
 }
 

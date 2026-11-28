@@ -32,7 +32,9 @@ against the manifest and runs automatically before every `bun run deploy`.
    IP via a Workers rate limiting binding (`150 req / 60 s`), see
    [wrangler.jsonc](wrangler.jsonc).
 3. **Proxied scope.** Proxy hosts forward to exactly one upstream each,
-   same-path only, strip `origin`/`referer`/`host`/`cookie`, and never follow
+   same-path only, strip `origin`/`referer`/`host`/`cookie` plus the browser
+   `user-agent` and `sec-ch-*`/`sec-fetch-*` client hints (replaced with a
+   fixed non-browser `user-agent`), and never follow
    redirects server-side (so bearer tokens cannot leak mid-redirect).
 4. **Hostname gating.** Asset routing is path-based and the same Worker
    serves the proxy hosts, so the Worker runs first

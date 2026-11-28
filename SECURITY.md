@@ -38,7 +38,10 @@ Trust for transport depends on the certificate authorities and on Cloudflare.
 
 Each proxy host talks to exactly one upstream host.
 The proxies forward one request path to the same path at the upstream.
-The proxies do not forward these headers: `origin`, `referer`, `host`, `cookie`.
+The proxies do not forward these headers: `origin`, `referer`, `host`, `cookie`, `user-agent`, or headers that start with `sec-ch-` or `sec-fetch-`.
+The proxies set `user-agent` to `standardnotes-web-proxy`.
+A browser user-agent on the server-side call makes the upstream edge show a bot challenge.
+The app cannot complete that challenge.
 The proxies do not follow redirects. This protects bearer tokens.
 Each client IP gets a limit of 150 requests per minute.
 A websocket passes through the proxy. Frame content stays encrypted.

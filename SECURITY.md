@@ -69,8 +69,3 @@ These attacks stay possible. Know them.
 New app versions need a new audit. Do the full procedure in [HARDENING.md](HARDENING.md).
 Read the diff of `public/` and of `bundle-manifest.json` before you commit.
 The diff shows each byte that changed. The commit records what you audited.
-
-## Report a problem
-
-This is a private repository. There is no public issue tracker.
-Contact the repository owner directly.

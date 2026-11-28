@@ -1,3 +1,4 @@
+import { APP_CSP_HEADERS } from './csp';
 import {
 	API_PROXY_HOST,
 	APP_ORIGIN,
@@ -7,16 +8,26 @@ import {
 	SOCKETS_PROXY_URL,
 	applyHostRewrites,
 } from './hosts';
+import { FORWARDED_REQUEST_HEADER_PREFIXES, FORWARDED_REQUEST_HEADERS } from './request-headers';
 
 /** The app origin's hostname — the only host that serves static assets. */
 const APP_HOSTNAME = new URL(APP_ORIGIN).hostname;
 
 /**
+ * Asset content types that can be opened as a document and so run script:
+ * the app and its editor iframes (HTML), and an SVG opened as a page. These
+ * are the responses that get the Content-Security-Policy headers; the asset
+ * layer sends none of its own (see src/csp.ts).
+ */
+const DOCUMENT_CONTENT_TYPES = ['text/html', 'image/svg+xml'];
+
+/**
  * The Standard Notes web app is served as immutable static assets (emitted
  * from the audited image by scripts/emit-assets.ts — see HARDENING.md); this
  * Worker only routes: proxy hosts to the upstream proxies, the app origin to
- * the assets binding. The SPA's runtime hosts are rewritten into the emitted
- * bundle at build time, not per request.
+ * the assets binding — adding the Content-Security-Policy headers to
+ * documents, which the asset layer does not send. The SPA's runtime hosts are
+ * rewritten into the emitted bundle at build time, not per request.
  */
 
 /**
@@ -104,7 +115,7 @@ const COOKIE_DOMAIN_ATTRIBUTE = /;\s*Domain=[^;]*/i;
 
 /**
  * Whether a request comes from the app. The upstream gateway refuses API
- * calls from other origins (it checks Origin); the proxy strips that header,
+ * calls from other origins (it checks Origin); the proxy drops that header,
  * so it must not attach credentials to such a request itself. The browser
  * sets these headers, not the page: every CORS request — everything the app
  * fetches — carries its own Origin, so an Origin header must be the app's
@@ -142,17 +153,20 @@ function proxiedSetCookies(response: Response): string[] {
 		.map((cookie) => (SESSION_COOKIE_NAME.test(cookieName(cookie)) ? cookie.replace(COOKIE_DOMAIN_ATTRIBUTE, '') : cookie));
 }
 
+/**
+ * The request's headers, reduced to what a proxy forwards upstream: the
+ * allowlist in src/request-headers.ts and the websocket handshake family.
+ * Everything else a client sends is dropped — not enumerated as unsafe, so
+ * origin, referer, host, the browser's user-agent and client hints, and
+ * whatever a client invents (X-Forwarded-*, X-Original-URL, ...) all stay
+ * behind. Cookies are dropped here too; the session cookies are attached
+ * apart, below.
+ */
 function proxiedHeaders(request: Request, withSessionCookies = false): Headers {
-	const headers = new Headers(request.headers);
-	// Headers that would reveal (or constrain) the proxying to the upstream.
-	headers.delete('origin');
-	headers.delete('referer');
-	headers.delete('host');
-	headers.delete('cookie');
-	// Browser identity headers. sec-websocket-* must survive for upgrades.
-	for (const name of [...headers.keys()]) {
-		if (name === 'user-agent' || name.startsWith('sec-ch-') || name.startsWith('sec-fetch-')) {
-			headers.delete(name);
+	const headers = new Headers();
+	for (const name of new Set(request.headers.keys())) {
+		if (FORWARDED_REQUEST_HEADERS.has(name) || FORWARDED_REQUEST_HEADER_PREFIXES.some((prefix) => name.startsWith(prefix))) {
+			headers.set(name, request.headers.get(name)!);
 		}
 	}
 	headers.set('user-agent', UPSTREAM_USER_AGENT);
@@ -313,6 +327,15 @@ export default {
 			return new Response('Not Found', { status: 404 });
 		}
 
-		return env.ASSETS.fetch(request);
+		const asset = await env.ASSETS.fetch(request);
+		const contentType = asset.headers.get('content-type') ?? '';
+		if (!DOCUMENT_CONTENT_TYPES.some((type) => contentType.startsWith(type))) {
+			return asset;
+		}
+		const headers = new Headers(asset.headers);
+		for (const [name, value] of APP_CSP_HEADERS) {
+			headers.set(name, value);
+		}
+		return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
 	},
 } satisfies ExportedHandler<Env>;

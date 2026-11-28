@@ -27,8 +27,10 @@ Serves the app at a custom domain (see `src/hosts.ts`; kept out of prose intenti
   Notes are end-to-end encrypted client-side; the proxies only see metadata.
 
 - **Hardening** — build-time audit gate (emitted assets + pinned hash
-  manifest, no runtime verification needed), public proxy rate limiting,
-  source-map blocking. See [HARDENING.md](HARDENING.md).
+  manifest, no runtime verification needed), an allowlist of forwarded request
+  headers on the proxies, public proxy rate limiting, a Content Security
+  Policy on app documents (one part enforced, one report-only), source-map
+  blocking. See [HARDENING.md](HARDENING.md).
 
 ## Reproducing / deploying
 
@@ -40,14 +42,15 @@ bun install
 bun run dev            # local dev via wrangler.dev.jsonc (no routes — see that file)
 bunx wrangler types    # regenerate worker-configuration.d.ts after binding edits
 bun check              # type-check (bun's typechecker; reads tsconfig.json)
-bun fmt                # format (config in bunfig.toml; CI runs `bun fmt --check`)
-bunx vitest run        # tests (not `bun test`, which would run files from public/)
+bun fmt --check        # formatting (config in bunfig.toml)
+bunx vitest run        # tests, from test/ only (not `bun test`, which would run files from public/)
 bun run deploy         # verifies the emission first (predeploy hook), then deploys
 ```
 
 For a fresh emission from an audited image:
 
 ```shell
+# the out-dir must be new or empty
 bun scripts/fetch-image.ts docker.io/standardnotes/web@sha256:<DIGEST> /tmp/image-audit
 bun scripts/emit-assets.ts /tmp/image-audit/rootfs/usr/share/nginx/html \
   --digest "$(cat /tmp/image-audit/image-digest.txt)"
@@ -55,15 +58,26 @@ bun scripts/emit-assets.ts /tmp/image-audit/rootfs/usr/share/nginx/html \
 
 ## Repository layout
 
-| Path                         | Purpose                                                            |
-| ---------------------------- | ------------------------------------------------------------------ |
-| `src/index.ts`               | Worker: proxy routing + assets serving                             |
-| `src/hosts.ts`               | Upstream/proxy host constants, shared rewrite function             |
-| `src/assets.ts`              | Asset-emission rules (shared with the emit script and tests)       |
-| `scripts/fetch-image.ts`     | Daemonless Docker Hub image extractor (for audits)                 |
-| `scripts/emit-assets.ts`     | Emits `public/` + bundle manifest from the audited image           |
-| `scripts/verify-emission.ts` | Re-hashes `public/` against the manifest (predeploy gate)          |
-| `public/`                    | The emitted, served assets (committed — the audited bytes itself)  |
-| `bundle-manifest.json`       | Audit record: image reference + hashes of the served `.js`/`.html` |
-| `wrangler.dev.jsonc`         | Local-dev config (no routes — see the file for why)                |
-| `wrangler.test.jsonc`        | Minimal test config (no bindings — tests need none)                |
+| Path                         | Purpose                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| `src/index.ts`               | Worker: proxy routing + assets serving                                   |
+| `src/hosts.ts`               | Upstream/proxy host constants, shared rewrite function                   |
+| `src/assets.ts`              | Asset-emission rules (shared with the emit script and tests)             |
+| `src/csp.ts`                 | Content-Security-Policy headers for app documents (pinned by tests)      |
+| `src/request-headers.ts`     | The request headers a proxy forwards upstream (an allowlist)             |
+| `scripts/fetch-image.ts`     | Daemonless Docker Hub image extractor (for audits)                       |
+| `scripts/emit-assets.ts`     | Emits `public/` + bundle manifest from the audited image                 |
+| `scripts/verify-emission.ts` | Re-hashes `public/` against the manifest, checks NOTICE (predeploy gate) |
+| `public/`                    | The emitted, served assets (committed — the audited bytes itself)        |
+| `bundle-manifest.json`       | Audit record: image reference + hashes of the served `.js`/`.html`       |
+| `wrangler.dev.jsonc`         | Local-dev config (no routes — see the file for why)                      |
+| `wrangler.test.jsonc`        | Minimal test config (no bindings — tests need none)                      |
+
+## License
+
+The code of this repository — the Worker (`src/`) and the scripts — is under
+the MIT License ([LICENSE](LICENSE)). `public/` is not: it is Standard Notes'
+web app build, under AGPL-3.0, with this deployment's hostnames rewritten
+into two of its files. [NOTICE](NOTICE) says what it is, how it differs from
+the image, and where its source is; [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0) is
+its license. This project is not affiliated with Standard Notes.

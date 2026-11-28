@@ -19,12 +19,13 @@
  * Usage:
  *   bun scripts/emit-assets.ts <html-dir> [--digest <image-ref>] [--out <dir>] [--dry-run]
  *
- * The extracted rootfs is untrusted data; this script only reads it, and it
- * refuses to write anything unless the entire web root is read and validated
- * first (no partial emissions).
+ * The extracted rootfs is untrusted data; this script only reads it. It
+ * refuses a web root whose path contains a symlink, and it refuses to write
+ * anything unless the entire web root is read and validated first (no partial
+ * emissions).
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { join, parse, relative, resolve, sep } from 'node:path';
 import { manifestKeyFor, shouldServePath } from '../src/assets';
 import { applyHostRewrites } from '../src/hosts';
 
@@ -46,7 +47,44 @@ if (!htmlDirArg) {
 	process.exit(1);
 }
 const htmlDir = resolve(htmlDirArg);
-if (!statSync(htmlDir).isDirectory()) {
+
+/**
+ * The first symlink on the way down to `dir`, or null when there is none.
+ * Every component is lstat'ed: the extracted rootfs is untrusted data, and a
+ * layer can leave a symlink anywhere below the extraction directory — the web
+ * root itself included, which would make this script read (and emit, and you
+ * commit) whatever directory it points at. walk() below only guards what is
+ * inside the web root, so the path to it is guarded here. A missing component
+ * ends the walk; the directory check after it reports that as before.
+ */
+function firstSymlinkOnPath(dir: string): string | null {
+	const { root } = parse(dir);
+	let current = root;
+	for (const part of dir.slice(root.length).split(sep)) {
+		current = join(current, part);
+		try {
+			if (lstatSync(current).isSymbolicLink()) return current;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+			throw error;
+		}
+	}
+	return null;
+}
+const symlink = firstSymlinkOnPath(htmlDir);
+if (symlink !== null) {
+	// Deliberately not printing where it points: that is a path of this
+	// machine, not image content.
+	console.error(
+		[
+			`${symlink} is a symlink: the web root's path must be real directories only.`,
+			'A layer can plant a symlink below the extraction directory, and this script would then emit — and you would commit — whatever it points at.',
+			'(Where the system itself links a directory, /tmp on macOS, pass the physical path of the extraction instead.)',
+		].join(' '),
+	);
+	process.exit(1);
+}
+if (!existsSync(htmlDir) || !statSync(htmlDir).isDirectory()) {
 	console.error(`${htmlDir} is not a directory`);
 	process.exit(1);
 }

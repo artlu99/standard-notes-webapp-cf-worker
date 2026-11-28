@@ -1,16 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index';
+import { APP_CSP_HEADERS } from '../src/csp';
 import { API_PROXY_HOST, APP_ORIGIN, FILES_PROXY_HOST, SOCKETS_PROXY_HOST } from '../src/hosts';
 
 // The vitest plugin's global Request type differs from the generated handler
 // parameter type (CfProperties vs IncomingRequestCfProperties); alias once.
 const route = worker.fetch as (request: Request, env: Env) => Promise<Response>;
 
-// The Worker only routes: proxy hosts to the upstream proxies, the app origin
-// to the assets binding. These tests exercise the routing decisions that need
-// no bindings (OPTIONS short-circuits before the rate limiter; the 404
-// paths run before the assets fetch). End-to-end asset serving: `wrangler dev`
-// or after `wrangler deploy`.
+// The Worker routes — proxy hosts to the upstream proxies, the app origin to
+// the assets binding with the Content-Security-Policy headers on documents —
+// and forwards only an allowlisted set of request headers. These tests
+// exercise those decisions against stubs for the bindings the decisions touch
+// (the 404 paths need none at all; OPTIONS short-circuits before the rate
+// limiter). End-to-end asset serving: `wrangler dev` or after `wrangler
+// deploy`.
 describe('standard-notes-webapp-docker', () => {
 	/** Stubs the upstream fetch; returns what the upstream request headers were. */
 	function stubUpstream(responseHeaders?: Headers): Headers[] {
@@ -24,6 +27,9 @@ describe('standard-notes-webapp-docker', () => {
 		);
 		return seen;
 	}
+
+	/** An env whose asset layer answers every request with `response`. */
+	const assetsAnswering = (response: Response): Env => ({ ASSETS: { fetch: async () => response } }) as Env;
 
 	const env = { API_PROXY_RATE_LIMITER: { limit: async () => ({ success: true }) } } as Env;
 	const SESSION = '5b8e0d1c-2a3f-4c5b-9d6e-7f8091a2b3c4';
@@ -64,6 +70,50 @@ describe('standard-notes-webapp-docker', () => {
 		expect(res.status).toBe(404);
 	});
 
+	// The asset layer sends no Content-Security-Policy; the Worker adds the
+	// headers of src/csp.ts to the responses that can be opened as a document.
+	it('sends the Content-Security-Policy headers with app-origin documents', async () => {
+		for (const contentType of ['text/html; charset=utf-8', 'image/svg+xml']) {
+			const res = await route(
+				new Request(`${APP_ORIGIN}/`),
+				assetsAnswering(new Response('<html></html>', { headers: { 'content-type': contentType, etag: '"abc"' } })),
+			);
+			for (const [name, value] of APP_CSP_HEADERS) {
+				expect(res.headers.get(name), contentType).toBe(value);
+			}
+			// The asset layer's own response passes through otherwise unchanged.
+			expect(res.status).toBe(200);
+			expect(res.headers.get('etag')).toBe('"abc"');
+			expect(res.headers.get('content-type')).toBe(contentType);
+			expect(await res.text()).toBe('<html></html>');
+		}
+	});
+
+	it('keeps a document status, such as the 404 page, and its policy headers', async () => {
+		const res = await route(
+			new Request(`${APP_ORIGIN}/no-such-page`),
+			assetsAnswering(new Response('<html>404</html>', { status: 404, headers: { 'content-type': 'text/html' } })),
+		);
+		expect(res.status).toBe(404);
+		expect(res.headers.get('content-security-policy')).toBe(APP_CSP_HEADERS[0][1]);
+		expect(await res.text()).toBe('<html>404</html>');
+	});
+
+	it('adds nothing to assets that are not documents', async () => {
+		for (const contentType of ['text/javascript; charset=utf-8', 'application/json', '']) {
+			const headers: Record<string, string> = { etag: '"abc"' };
+			// Only a bodiless response really has no content type: a string
+			// body would make the constructor add text/plain.
+			if (contentType) headers['content-type'] = contentType;
+			const res = await route(new Request(`${APP_ORIGIN}/app.js`), assetsAnswering(new Response(null, { headers })));
+			for (const [name] of APP_CSP_HEADERS) {
+				expect(res.headers.has(name), contentType || '(no content type)').toBe(false);
+			}
+			expect(res.headers.get('etag')).toBe('"abc"');
+			expect(res.headers.get('content-type')).toBe(contentType || null);
+		}
+	});
+
 	it('treats explicit-FQDN trailing dots as the bare hostname', async () => {
 		const res = await route(new Request(`https://${API_PROXY_HOST}./v3/items`, { method: 'OPTIONS' }), {} as Env);
 		expect(res.status).toBe(204);
@@ -81,6 +131,9 @@ describe('standard-notes-webapp-docker', () => {
 				'sec-fetch-mode': 'cors',
 				'sec-fetch-site': 'same-site',
 				'sec-websocket-key': 'keep-me',
+				'sec-websocket-version': '13',
+				'sec-websocket-extensions': 'permessage-deflate; client_max_window_bits',
+				connection: 'Upgrade',
 				authorization: 'Bearer secret',
 				'x-application-version': 'Web-3.203.3',
 				'x-snjs-version': '2.212.11',
@@ -99,13 +152,67 @@ describe('standard-notes-webapp-docker', () => {
 		expect(upstream.get('sec-ch-ua-platform')).toBeNull();
 		expect(upstream.get('sec-fetch-mode')).toBeNull();
 		expect(upstream.get('sec-fetch-site')).toBeNull();
+		// The websocket handshake family survives; the hop-by-hop Connection does not.
 		expect(upstream.get('sec-websocket-key')).toBe('keep-me');
+		expect(upstream.get('sec-websocket-version')).toBe('13');
+		expect(upstream.get('sec-websocket-extensions')).toBe('permessage-deflate; client_max_window_bits');
+		expect(upstream.get('connection')).toBeNull();
 		expect(upstream.get('authorization')).toBe('Bearer secret');
 		expect(upstream.get('x-application-version')).toBe('Web-3.203.3');
 		expect(upstream.get('x-snjs-version')).toBe('2.212.11');
 		expect(upstream.get('origin')).toBeNull();
 		expect(upstream.get('cookie')).toBeNull();
 		expect(upstream.get('referer')).toBeNull();
+	});
+
+	// The list itself is pinned in test/request-headers.spec.ts, against what
+	// the emitted app sends. This pins the behaviour: what is not on it never
+	// reaches the upstream, however plausible it looks.
+	it('forwards exactly the allowlisted request headers and nothing else', async () => {
+		const seen = stubUpstream();
+		const appSends = {
+			authorization: 'Bearer file-token',
+			'content-type': 'application/octet-stream',
+			'content-length': '2',
+			range: 'bytes=0-',
+			'x-snjs-version': '2.212.11',
+			'x-application-version': 'Web-3.203.3',
+			'x-valet-token': 'valet',
+			'x-server-password': 'password',
+			'x-chunk-id': '3',
+			'x-chunk-size': '1024',
+			'x-offline-token': 'offline',
+			'x-shared-vault-owner-context': 'owner',
+		};
+		const clientInvents = {
+			'x-forwarded-for': '203.0.113.9',
+			'x-forwarded-host': 'internal.standardnotes.com',
+			'x-forwarded-proto': 'http',
+			forwarded: 'for=203.0.113.9;host=internal.standardnotes.com',
+			'x-real-ip': '203.0.113.9',
+			'true-client-ip': '203.0.113.9',
+			'cf-connecting-ip': '203.0.113.9',
+			'x-original-url': '/internal',
+			'x-rewrite-url': '/internal',
+			'x-requested-with': 'XMLHttpRequest',
+			'x-http-method-override': 'DELETE',
+			via: '1.0 edge',
+			'cdn-loop': 'cloudflare',
+			accept: '*/*',
+			'accept-language': 'en-US,en;q=0.9',
+			'accept-encoding': 'gzip, deflate, br',
+			'cache-control': 'no-cache',
+			pragma: 'no-cache',
+			'x-arbitrary': 'x',
+		};
+		await route(
+			new Request(`https://${FILES_PROXY_HOST}/v1/files/chunk`, { method: 'PUT', headers: { ...appSends, ...clientInvents }, body: '{}' }),
+			env,
+		);
+		expect([...seen[0].keys()].sort()).toEqual([...Object.keys(appSends), 'user-agent'].sort());
+		for (const [name, value] of Object.entries(appSends)) {
+			expect(seen[0].get(name)).toBe(value);
+		}
 	});
 
 	// The API's cookie-based sessions (see SESSION_COOKIE_NAME in src/index.ts).

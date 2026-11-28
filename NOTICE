@@ -1,0 +1,56 @@
+NOTICE — about public/
+======================
+
+This file is about the directory public/. It is not about this repository's
+own code, which is under the MIT License (see LICENSE).
+
+
+What public/ is
+---------------
+
+public/ is the web app build of Standard Notes: the web root of the official
+Docker image standardnotes/web, @standardnotes/web version 3.203.2.
+
+It is not authored in this repository. It is the work of Standard Notes and
+its contributors, who hold its copyright. It is free software under the GNU
+Affero General Public License, version 3. The license text is in
+LICENSE-AGPL-3.0 in this repository.
+
+The third-party libraries bundled inside it keep their own licenses. webpack's
+license extracts for the bundles are the *.LICENSE.txt files next to them.
+
+
+How it differs from the image
+-----------------------------
+
+Modified on 2026-11-27, by scripts/emit-assets.ts of this repository:
+
+- index.html and app.js. Three upstream hostnames are replaced with the
+  hostnames of this deployment's proxies: https://api.standardnotes.com,
+  https://files.standardnotes.com and wss://sockets.standardnotes.com. The
+  mapping is in src/hosts.ts. No other change.
+- The image's 32 *.map source-map files are not included.
+
+Of the image's 582 files, the other 548 are in public/ byte for byte.
+bundle-manifest.json records the image and the SHA-256 of every emitted .js
+and .html file.
+
+
+Where the source is
+-------------------
+
+Image:   docker.io/standardnotes/web@sha256:0244ed498d082d5a2ee08cfc746fe7f4c03ef641b13b55ca215e50bef56779f1
+         On Docker Hub this image also carries the tag
+         199b690ee4ef3c97d2b8e5a1933b06cdf8bd531e: the commit it was built from.
+Source:   https://github.com/standardnotes/app
+         at commit 199b690ee4ef3c97d2b8e5a1933b06cdf8bd531e, directory packages/web:
+         https://github.com/standardnotes/app/tree/199b690ee4ef3c97d2b8e5a1933b06cdf8bd531e/packages/web
+
+The Corresponding Source of the modified files is that source together with
+the scripts of this repository that apply the modification:
+scripts/emit-assets.ts with src/hosts.ts and src/assets.ts. The same scripts
+reproduce public/ from the image; HARDENING.md has the procedure.
+
+When the image changes, this file must change with it: the date above, the
+version, and the source. scripts/verify-emission.ts stops a deploy while this
+file does not name the image that bundle-manifest.json records.

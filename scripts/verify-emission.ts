@@ -4,7 +4,9 @@
  * bundle-manifest.json (the committed audit record), including that no
  * manifest entry is missing and no untracked file is present. Wired as the
  * `predeploy` hook of `bun run deploy`, so a stale or hand-edited emission
- * cannot be deployed.
+ * cannot be deployed. It also requires that NOTICE, which says where public/
+ * comes from, names the image the manifest records: a new image is built from
+ * a new upstream commit, and a notice still pointing at the old one is false.
  *
  * Usage: bun scripts/verify-emission.ts [assets-dir]
  */
@@ -68,6 +70,13 @@ const untracked = walk(outDir)
 	.filter((rel) => !(rel === 'index.html' ? manifest['/'] : manifest[`/${rel}`]));
 for (const rel of untracked) {
 	errors.push(`.js/.html asset on disk but not in the manifest: /${rel}`);
+}
+
+const noticePath = join(outDir, '..', 'NOTICE');
+if (!existsSync(noticePath)) {
+	errors.push('NOTICE is missing');
+} else if (imageRef && !readFileSync(noticePath, 'utf8').includes(imageRef)) {
+	errors.push(`NOTICE does not name the emitted image (${imageRef}) — update its date, version and source`);
 }
 
 if (!imageRef) {

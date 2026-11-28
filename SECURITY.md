@@ -38,12 +38,21 @@ Trust for transport depends on the certificate authorities and on Cloudflare.
 
 Each proxy host talks to exactly one upstream host.
 The proxies forward one request path to the same path at the upstream.
-The proxies do not forward these headers: `origin`, `referer`, `host`, `cookie`, `user-agent`, or headers that start with `sec-ch-` or `sec-fetch-`.
+The proxies do not forward these headers: `origin`, `referer`, `host`, `user-agent`, or headers that start with `sec-ch-` or `sec-fetch-`.
 The proxies set `user-agent` to `standardnotes-web-proxy`.
 A browser user-agent on the server-side call makes the upstream edge show a bot challenge.
 The app cannot complete that challenge.
+The proxies do not forward cookies, with one exception.
+The sync server identifies a login with two cookies: `access_token_*` and `refresh_token_*`.
+The `api` proxy forwards only these two cookies, on each request to the sync server. The browser does the same when it talks to the sync server directly. A login does not work without them.
+The proxy attaches these cookies only when the request comes from the app. The sync server refuses a request from a different origin. The proxy does the same, thus a different site cannot use these cookies.
+These cookies are credentials. A person who gets one can use the login until it ends.
+The proxy sees them when a request passes. Cloudflare sees them too.
+The `api` proxy ties these cookies to the proxy host. The browser sends them to no other host.
+The proxy gives these cookies back only when the request comes from the app. No other site can put a login on the proxy host.
 The proxies do not follow redirects. This protects bearer tokens.
 Each client IP gets a limit of 150 requests per minute.
+The proxy answers browser preflight requests itself. These are not counted.
 A websocket passes through the proxy. Frame content stays encrypted.
 
 ## What this design does not protect

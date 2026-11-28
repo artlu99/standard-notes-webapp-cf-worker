@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index';
-import { API_PROXY_HOST, APP_ORIGIN } from '../src/hosts';
+import { API_PROXY_HOST, APP_ORIGIN, FILES_PROXY_HOST, SOCKETS_PROXY_HOST } from '../src/hosts';
 
 // The vitest plugin's global Request type differs from the generated handler
 // parameter type (CfProperties vs IncomingRequestCfProperties); alias once.
@@ -12,6 +12,37 @@ const route = worker.fetch as (request: Request, env: Env) => Promise<Response>;
 // paths run before the assets fetch). End-to-end asset serving: `wrangler dev`
 // or after `wrangler deploy`.
 describe('standard-notes-webapp-docker', () => {
+	/** Stubs the upstream fetch; returns what the upstream request headers were. */
+	function stubUpstream(responseHeaders?: Headers): Headers[] {
+		const seen: Headers[] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+				seen.push(new Headers(init?.headers));
+				return new Response('{}', { status: 200, headers: responseHeaders ?? { 'content-type': 'application/json' } });
+			}),
+		);
+		return seen;
+	}
+
+	const env = { API_PROXY_RATE_LIMITER: { limit: async () => ({ success: true }) } } as Env;
+	const SESSION = '5b8e0d1c-2a3f-4c5b-9d6e-7f8091a2b3c4';
+	// The request-side Cookie header value carrying both session cookies.
+	const SESSION_PAIR = `access_token_${SESSION}=Tk9U; refresh_token_${SESSION}=Tk9U`;
+
+	// Exactly how the API sets them (CookieFactory in standardnotes/server).
+	const UPSTREAM_SET_COOKIE = [
+		`access_token_${SESSION}=Tk9U; HttpOnly;Secure; Path=/;Partitioned; SameSite=None; Domain=standardnotes.com; Expires=Wed, 25 Nov 2026 00:00:00 GMT;`,
+		`refresh_token_${SESSION}=Tk9U; HttpOnly;Secure; Path=/v1/sessions/refresh;Partitioned; SameSite=None; Domain=standardnotes.com; Expires=Wed, 25 Nov 2026 00:00:00 GMT;`,
+	];
+
+	function upstreamResponseHeaders(): Headers {
+		const headers = new Headers({ 'content-type': 'application/json' });
+		for (const cookie of [...UPSTREAM_SET_COOKIE, 'theme=dark; Path=/; Domain=standardnotes.com;']) {
+			headers.append('set-cookie', cookie);
+		}
+		return headers;
+	}
 	it('exposes a fetch handler', () => {
 		expect(typeof worker.fetch).toBe('function');
 	});
@@ -40,14 +71,7 @@ describe('standard-notes-webapp-docker', () => {
 	});
 
 	it('replaces the browser identity and keeps the app credentials', async () => {
-		const seen: Headers[] = [];
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-				seen.push(new Headers(init?.headers));
-				return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-			}),
-		);
+		const seen = stubUpstream();
 		const request = new Request(`https://${API_PROXY_HOST}/v2/login`, {
 			method: 'POST',
 			headers: {
@@ -66,7 +90,6 @@ describe('standard-notes-webapp-docker', () => {
 			},
 			body: '{}',
 		});
-		const env = { API_PROXY_RATE_LIMITER: { limit: async () => ({ success: true }) } } as Env;
 		const res = await route(request, env);
 		expect(res.status).toBe(200);
 		expect(seen).toHaveLength(1);
@@ -83,6 +106,189 @@ describe('standard-notes-webapp-docker', () => {
 		expect(upstream.get('origin')).toBeNull();
 		expect(upstream.get('cookie')).toBeNull();
 		expect(upstream.get('referer')).toBeNull();
+	});
+
+	// The API's cookie-based sessions (see SESSION_COOKIE_NAME in src/index.ts).
+	it("forwards only the API's session cookies to the API", async () => {
+		const seen = stubUpstream();
+		const request = new Request(`https://${API_PROXY_HOST}/v1/items`, {
+			method: 'POST',
+			headers: {
+				origin: APP_ORIGIN,
+				authorization: `Bearer 2:${SESSION}`,
+				// theme's value merely contains a session cookie name: it must not be taken for one.
+				cookie: `theme=xaccess_token_${SESSION}=1; access_token_${SESSION}=Tk9U;  refresh_token_${SESSION}=Tk9U ;session=1`,
+			},
+			body: '{}',
+		});
+		const res = await route(request, env);
+		expect(res.status).toBe(200);
+		expect(seen[0].get('cookie')).toBe(SESSION_PAIR);
+	});
+
+	// As the browser sends them: the app is on the app origin, the API proxy host on another.
+	it('attaches the session cookies to the app itself', async () => {
+		const seen = stubUpstream();
+		const request = new Request(`https://${API_PROXY_HOST}/v1/items`, {
+			method: 'POST',
+			headers: { origin: APP_ORIGIN, 'sec-fetch-site': 'same-site', cookie: `access_token_${SESSION}=Tk9U` },
+			body: '{}',
+		});
+		await route(request, env);
+		expect(seen[0].get('cookie')).toBe(`access_token_${SESSION}=Tk9U`);
+	});
+
+	it('never attaches the session cookies to a request from elsewhere', async () => {
+		// Another site's page (it always sends its own Origin), a cross-site or
+		// user-initiated navigation (Sec-Fetch-Site instead), a page on a
+		// sibling subdomain (same-site, and a no-cors request sends no Origin),
+		// and a client that sends no metadata at all.
+		const foreign = [
+			{ origin: 'https://evil.example' },
+			{ origin: 'null' },
+			{ 'sec-fetch-site': 'cross-site' },
+			{ 'sec-fetch-site': 'same-site' },
+			{ 'sec-fetch-site': 'none' },
+			{},
+			{ origin: 'https://evil.example', 'sec-fetch-site': 'same-site' },
+		];
+		for (const headers of foreign) {
+			const seen = stubUpstream();
+			const request = new Request(`https://${API_PROXY_HOST}/v1/items`, {
+				method: 'POST',
+				headers: { cookie: `access_token_${SESSION}=Tk9U`, ...headers },
+				body: '{}',
+			});
+			await route(request, env);
+			expect(seen[0].get('cookie'), JSON.stringify(headers)).toBeNull();
+		}
+	});
+
+	// The only no-Origin request the proxy trusts: an app-origin navigation.
+	it('attaches the session cookies to a same-origin request without an Origin header', async () => {
+		const seen = stubUpstream();
+		const request = new Request(`https://${API_PROXY_HOST}/v1/items`, {
+			method: 'POST',
+			headers: { 'sec-fetch-site': 'same-origin', cookie: `access_token_${SESSION}=Tk9U` },
+			body: '{}',
+		});
+		await route(request, env);
+		expect(seen[0].get('cookie')).toBe(`access_token_${SESSION}=Tk9U`);
+	});
+
+	// Duplicate Cookie headers arrive comma-joined (fetch spec); a cookie
+	// value never contains a comma (RFC 6265), so both separators split.
+	it('reads duplicate Cookie headers, which arrive comma-joined', async () => {
+		const seen = stubUpstream();
+		const request = new Request(`https://${API_PROXY_HOST}/v1/items`, {
+			method: 'POST',
+			headers: [
+				['origin', APP_ORIGIN],
+				['cookie', `access_token_${SESSION}=Tk9U`],
+				['cookie', `refresh_token_${SESSION}=Tk9U; session=1`],
+			],
+			body: '{}',
+		});
+		await route(request, env);
+		expect(seen[0].get('cookie')).toBe(SESSION_PAIR);
+	});
+
+	it('forwards the session cookies to a token refresh, which carries no session token header', async () => {
+		// The app posts /v1/sessions/refresh with the tokens in the body only; the server then authenticates by cookie.
+		const seen = stubUpstream();
+		const request = new Request(`https://${API_PROXY_HOST}/v1/sessions/refresh`, {
+			method: 'POST',
+			headers: { origin: APP_ORIGIN, 'content-type': 'application/json', cookie: SESSION_PAIR },
+			body: '{}',
+		});
+		await route(request, env);
+		expect(seen[0].get('cookie')).toBe(SESSION_PAIR);
+	});
+
+	it('drops every cookie for the proxies that authenticate by header', async () => {
+		for (const host of [FILES_PROXY_HOST, SOCKETS_PROXY_HOST]) {
+			const seen = stubUpstream();
+			const request = new Request(`https://${host}/v1/files`, {
+				headers: { cookie: `access_token_${SESSION}=Tk9U; session=1` },
+			});
+			await route(request, env);
+			expect(seen[0].get('cookie'), host).toBeNull();
+		}
+	});
+
+	it("re-scopes the API's session cookies to the proxy host", async () => {
+		stubUpstream(upstreamResponseHeaders());
+		const res = await route(
+			new Request(`https://${API_PROXY_HOST}/v2/login`, { method: 'POST', headers: { origin: APP_ORIGIN }, body: '{}' }),
+			env,
+		);
+		// The browser refuses a cookie whose Domain is not the responding host.
+		expect(res.headers.getSetCookie()).toEqual([
+			`access_token_${SESSION}=Tk9U; HttpOnly;Secure; Path=/;Partitioned; SameSite=None; Expires=Wed, 25 Nov 2026 00:00:00 GMT;`,
+			`refresh_token_${SESSION}=Tk9U; HttpOnly;Secure; Path=/v1/sessions/refresh;Partitioned; SameSite=None; Expires=Wed, 25 Nov 2026 00:00:00 GMT;`,
+			// Not a session cookie: passed through untouched.
+			'theme=dark; Path=/; Domain=standardnotes.com;',
+		]);
+		// And it only accepts cookies on this cross-origin response with credentials allowed.
+		expect(res.headers.get('access-control-allow-credentials')).toBe('true');
+		expect(res.headers.get('access-control-allow-origin')).toBe(APP_ORIGIN);
+	});
+
+	it('leaves the cookies of the header-authenticated proxies untouched', async () => {
+		stubUpstream(upstreamResponseHeaders());
+		const request = new Request(`https://${FILES_PROXY_HOST}/v1/files`, { method: 'POST', body: '{}' });
+		const res = await route(request, env);
+		expect(res.headers.getSetCookie()).toEqual([...UPSTREAM_SET_COOKIE, 'theme=dark; Path=/; Domain=standardnotes.com;']);
+	});
+
+	// A login through a foreign page must not plant the attacker's session on
+	// the proxy host: the re-scoped cookies are handed to the app only.
+	it('gives no cookies back to a request from elsewhere', async () => {
+		stubUpstream(upstreamResponseHeaders());
+		const res = await route(
+			new Request(`https://${API_PROXY_HOST}/v2/login`, {
+				method: 'POST',
+				headers: { origin: 'https://evil.example' },
+				body: '{}',
+			}),
+			env,
+		);
+		expect(res.headers.getSetCookie()).toEqual([]);
+	});
+
+	it('relays websocket opens, messages, and closes', async () => {
+		const upstream = new WebSocketPair();
+		upstream[1].accept(); // plays the upstream sync server
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 101, webSocket: upstream[0] })));
+		const request = new Request(`https://${SOCKETS_PROXY_HOST}/`, { headers: { upgrade: 'websocket' } });
+		const res = await route(request, env);
+		expect(res.status).toBe(101);
+		const client = res.webSocket!;
+		client.accept();
+
+		const relayed = new Promise((resolve) => client.addEventListener('message', (event) => resolve(event.data)));
+		upstream[1].send('from the server');
+		expect(await relayed).toBe('from the server');
+
+		const echoed = new Promise((resolve) => upstream[1].addEventListener('message', (event) => resolve(event.data)));
+		client.send('from the app');
+		expect(await echoed).toBe('from the app');
+
+		// An unclean upstream close reports code 1005, which close() rejects —
+		// the relay must still close the app's socket. A close sent with no
+		// code is received as 1005 ("no status code present"), which is the
+		// faithful relay of what happened.
+		const closed = new Promise((resolve) => client.addEventListener('close', (event) => resolve(event.code)));
+		upstream[1].close();
+		expect(await closed).toBe(1005);
+	});
+
+	it('rate-limits with retry-after and CORS', async () => {
+		const limited = { API_PROXY_RATE_LIMITER: { limit: async () => ({ success: false }) } } as Env;
+		const res = await route(new Request(`https://${API_PROXY_HOST}/v1/items`), limited);
+		expect(res.status).toBe(429);
+		expect(res.headers.get('retry-after')).toBe('60');
+		expect(res.headers.get('access-control-allow-origin')).toBe(APP_ORIGIN);
 	});
 });
 

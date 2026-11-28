@@ -32,10 +32,16 @@ against the manifest and runs automatically before every `bun run deploy`.
    IP via a Workers rate limiting binding (`150 req / 60 s`), see
    [wrangler.jsonc](wrangler.jsonc).
 3. **Proxied scope.** Proxy hosts forward to exactly one upstream each,
-   same-path only, strip `origin`/`referer`/`host`/`cookie` plus the browser
+   same-path only, strip `origin`/`referer`/`host` plus the browser
    `user-agent` and `sec-ch-*`/`sec-fetch-*` client hints (replaced with a
-   fixed non-browser `user-agent`), and never follow
-   redirects server-side (so bearer tokens cannot leak mid-redirect).
+   fixed non-browser `user-agent`), and never follow redirects server-side
+   (so bearer tokens cannot leak mid-redirect). No cookie is forwarded except
+   the API's own session cookies (`access_token_*`/`refresh_token_*`), which
+   the web app's cookie-based sessions require: they are re-scoped to the
+   proxy host on the way out, and both attached to requests and handed back
+   on responses only when the request comes from the app — including the
+   token refresh, which the API authenticates by cookie alone. See
+   `SESSION_COOKIE_NAME` and `isFromApp` in [src/index.ts](src/index.ts).
 4. **Hostname gating.** Asset routing is path-based and the same Worker
    serves the proxy hosts, so the Worker runs first
    (`run_worker_first: true`) and serves assets only on the app origin;

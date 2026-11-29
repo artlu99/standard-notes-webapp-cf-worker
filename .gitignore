@@ -1,19 +1,6 @@
 # Dependencies
 node_modules/
 
-# Logs & diagnostics
-*.log
-report.*.json
-pids
-*.pid
-
-# Build artifacts & caches (root-anchored: public/ must never be excluded —
-# it is committed, audited deployment content)
-/dist
-coverage
-.nyc_output
-*.tsbuildinfo
-
 # Wrangler / Cloudflare local state
 .wrangler/
 .dev.vars*
@@ -21,5 +8,12 @@ coverage
 # Environment (never commit secrets)
 .env*
 
-# Editor
-.vscode/
+# Local-only agent instructions
+/AGENTS.md
+
+# Test coverage (vitest)
+coverage/
+
+# Generated files (`bun install`, `wrangler types`)
+/bun.lock
+/worker-configuration.d.ts

@@ -1,6 +1,6 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "standard-notes-webapp-docker",
+	"name": "standard-notes-webapp-cf-worker",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-11-23",
 	"routes": [

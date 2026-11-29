@@ -1,4 +1,4 @@
-# standard-notes-webapp-docker
+# standard-notes-webapp-cf-worker
 
 The official [Standard Notes](https://standardnotes.com) web app Docker image
 (`standardnotes/web`), served as Cloudflare static assets behind a Worker,

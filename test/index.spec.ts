@@ -14,7 +14,7 @@ const route = worker.fetch as (request: Request, env: Env) => Promise<Response>;
 // (the 404 paths need none at all; OPTIONS short-circuits before the rate
 // limiter). End-to-end asset serving: `wrangler dev` or after `wrangler
 // deploy`.
-describe('standard-notes-webapp-docker', () => {
+describe('standard-notes-webapp-cf-worker', () => {
 	/** Stubs the upstream fetch; returns what the upstream request headers were. */
 	function stubUpstream(responseHeaders?: Headers): Headers[] {
 		const seen: Headers[] = [];

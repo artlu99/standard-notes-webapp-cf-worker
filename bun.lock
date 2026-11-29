@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "standard-notes-webapp-docker",
+      "name": "standard-notes-webapp-cf-worker",
       "devDependencies": {
         "@cloudflare/vitest-plugin": "^1.10.0",
         "@types/bun": "^1.4.5",
